@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Intencje modlitwy</title>
+  <style>
+    :root { font-family: system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif; }
+    body { margin: 0; background: #f6f4ef; color: #27231d; }
+    .wrap { max-width: 720px; margin: 0 auto; padding: 20px; }
+    header { text-align: center; padding: 18px 0 8px; }
+    h1 { margin: 0; font-size: 1.8rem; }
+    .subtitle { color: #6b6258; margin-top: 6px; }
+    .card { background: #fffdf8; border: 1px solid #e3dacb; border-radius: 18px; padding: 18px; margin: 16px 0; box-shadow: 0 4px 16px rgba(0,0,0,.05); }
+    .todayLabel { font-size: .95rem; color: #6b6258; }
+    .person { font-size: 2.1rem; font-weight: 700; text-align: center; margin: 18px 0; min-height: 2.5rem; }
+    .counter { text-align: center; color: #6b6258; margin-bottom: 14px; }
+    button, input, textarea { font: inherit; }
+    button { border: 0; border-radius: 12px; padding: 13px 16px; cursor: pointer; font-weight: 650; }
+    .primary { background: #705b39; color: white; width: 100%; font-size: 1.08rem; }
+    .secondary { background: #e8dfd1; color: #2b251d; }
+    .danger { background: #f2d3cd; color: #6e1d11; }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; }
+    .row > * { flex: 1; }
+    input { width: 100%; box-sizing: border-box; border: 1px solid #d7ccbc; border-radius: 12px; padding: 13px; background: white; }
+    ul { list-style: none; padding: 0; margin: 10px 0 0; }
+    li { display: flex; align-items: center; gap: 8px; padding: 9px 0; border-bottom: 1px solid #eee5d8; }
+    li span { flex: 1; }
+    .small { padding: 8px 10px; font-size: .9rem; }
+    .hint { color: #6b6258; font-size: .95rem; line-height: 1.35; }
+    .empty { text-align: center; color: #6b6258; padding: 18px; }
+    footer { text-align: center; color: #8a8175; font-size: .85rem; padding: 20px 0; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <h1>Modlitwa w intencji</h1>
+      <div class="subtitle">Jedna intencja dziennie — po ostatniej wracamy do pierwszej</div>
+    </header>
+
+    <section class="card">
+      <div class="todayLabel">Dzisiaj modlę się za:</div>
+      <div id="currentPerson" class="person">—</div>
+      <div id="counter" class="counter"></div>
+      <button class="primary" onclick="markDone()">Modlitwa zakończona — następna intencja</button>
+      <div class="row" style="margin-top:10px">
+        <button class="secondary" onclick="previousPerson()">Poprzednia</button>
+        <button class="secondary" onclick="nextPerson(false)">Następna bez zapisu</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2 style="margin-top:0">Dodaj osobę</h2>
+      <div class="row">
+        <input id="nameInput" placeholder="np. za Annę, w intencji rodziny" onkeydown="if(event.key==='Enter') addPerson()">
+        <button class="secondary" onclick="addPerson()">Dodaj</button>
+      </div>
+      <p class="hint">Lista i aktualne miejsce zapisują się tylko w tym telefonie/przeglądarce.</p>
+    </section>
+
+    <section class="card">
+      <h2 style="margin-top:0">Lista intencji</h2>
+      <div id="empty" class="empty">Brak intencji na liście. Dodaj pierwszą intencję powyżej.</div>
+      <ul id="peopleList"></ul>
+      <div class="row" style="margin-top:14px">
+        <button class="secondary" onclick="resetCycle()">Zacznij od pierwszej</button>
+        <button class="danger" onclick="clearAll()">Wyczyść listę</button>
+      </div>
+    </section>
+
+    <footer>Możesz dodać tę stronę do ekranu głównego telefonu.</footer>
+  </div>
+
+<script>
+const STORAGE_KEY = 'modlitwa_osoby_v1';
+const INDEX_KEY = 'modlitwa_index_v1';
+let people = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]');
+let index = parseInt(localStorage.getItem(INDEX_KEY) || '0', 10);
+
+function save() {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(people));
+  localStorage.setItem(INDEX_KEY, String(index));
+}
+
+function normalizeIndex() {
+  if (people.length === 0) index = 0;
+  else if (index < 0) index = people.length - 1;
+  else if (index >= people.length) index = 0;
+}
+
+function render() {
+  normalizeIndex();
+  document.getElementById('currentPerson').textContent = people.length ? people[index] : '—';
+  document.getElementById('counter').textContent = people.length ? `Osoba ${index + 1} z ${people.length}` : '';
+  document.getElementById('empty').style.display = people.length ? 'none' : 'block';
+
+  const ul = document.getElementById('peopleList');
+  ul.innerHTML = '';
+  people.forEach((p, i) => {
+    const li = document.createElement('li');
+    const marker = i === index ? '🙏 ' : '';
+    li.innerHTML = `<span>${marker}${escapeHtml(p)}</span>`;
+
+    const up = document.createElement('button');
+    up.className = 'secondary small';
+    up.textContent = '↑';
+    up.onclick = () => move(i, -1);
+
+    const down = document.createElement('button');
+    down.className = 'secondary small';
+    down.textContent = '↓';
+    down.onclick = () => move(i, 1);
+
+    const del = document.createElement('button');
+    del.className = 'danger small';
+    del.textContent = 'Usuń';
+    del.onclick = () => removePerson(i);
+
+    li.appendChild(up);
+    li.appendChild(down);
+    li.appendChild(del);
+    ul.appendChild(li);
+  });
+  save();
+}
+
+function escapeHtml(text) {
+  return text.replace(/[&<>'"]/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#039;','"':'&quot;'}[ch]));
+}
+
+function addPerson() {
+  const input = document.getElementById('nameInput');
+  const name = input.value.trim();
+  if (!name) return;
+  people.push(name);
+  input.value = '';
+  render();
+}
+
+function markDone() {
+  nextPerson(true);
+}
+
+function nextPerson(saveMove) {
+  if (!people.length) return;
+  index = (index + 1) % people.length;
+  render();
+}
+
+function previousPerson() {
+  if (!people.length) return;
+  index = (index - 1 + people.length) % people.length;
+  render();
+}
+
+function resetCycle() {
+  index = 0;
+  render();
+}
+
+function removePerson(i) {
+  if (!confirm('Usunąć tę osobę z listy?')) return;
+  people.splice(i, 1);
+  if (index >= people.length) index = 0;
+  render();
+}
+
+function move(i, direction) {
+  const j = i + direction;
+  if (j < 0 || j >= people.length) return;
+  [people[i], people[j]] = [people[j], people[i]];
+  if (index === i) index = j;
+  else if (index === j) index = i;
+  render();
+}
+
+function clearAll() {
+  if (!confirm('Czy na pewno wyczyścić całą listę?')) return;
+  people = [];
+  index = 0;
+  render();
+}
+
+render();
+</script>
+</body>
+</html>
